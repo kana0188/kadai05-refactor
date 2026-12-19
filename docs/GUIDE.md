@@ -402,6 +402,7 @@ await fetch("https://places.googleapis.com/v1/places:searchText", {
 | 短時間のキャッシュ（ホットペッパー10分、Gemini の解釈30分）。Google の結果は規約に配慮してキャッシュせず、同時に来た同じ問い合わせの統合のみ | `lib/services/guard.ts` |
 | ブラウザ側：結果の一時保存（5分）、同じリクエストの統合、店舗詳細の同時取得は2件まで、429 の待ち時間中は送信しない | `lib/apiClient.ts` |
 | ブラウザ側：検索ボタン・再試行ボタンの連打防止、429 のときは残り秒数を表示してボタンを押せなくする | `SearchForm.tsx`、`RetryButton.tsx` |
+| エラーは必ず画面に表示する：外部 API ごとの失敗理由（キーや URL を含まない文だけ）、通信失敗・HTTP エラー、保存データの破損・保存失敗、予期しない例外（`error.tsx`）、存在しないページ（`not-found.tsx`） | `ServiceNotice.tsx`、`StorageNotice.tsx`、`app/error.tsx` ほか |
 | 一部の API が失敗しても、利用できる情報で検索を継続 | `Promise.allSettled` |
 
 **確認済み**：ダミーのキーを設定してビルドし、ビルド成果物（`.next/`）にキーの値が含まれないことを確認しています。

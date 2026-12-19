@@ -9,7 +9,7 @@
  * - ブラウザでは LocalStorage の値を使い、変更があれば自動で再描画する
  */
 import { useSyncExternalStore } from "react";
-import { getFavorites, getFeedbacks, subscribeStorage, type FavoriteEntry, type FeedbackEntry } from "@/lib/storage";
+import { getFavorites, getFeedbacks, getStorageProblem, subscribeStorage, type FavoriteEntry, type FeedbackEntry } from "@/lib/storage";
 
 const EMPTY = {};
 
@@ -28,4 +28,9 @@ export function useIsClient(): boolean {
     () => true,
     () => false,
   );
+}
+
+/** 保存データの読み書きで起きた問題（なければ null） */
+export function useStorageProblem(): string | null {
+  return useSyncExternalStore(subscribeStorage, getStorageProblem, () => null);
 }

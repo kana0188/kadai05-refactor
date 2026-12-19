@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { getScene } from "@/data/scenes";
-import { ApiRequestError, requestRestaurant } from "@/lib/apiClient";
+import { ApiRequestError, errorMessageOf, requestRestaurant } from "@/lib/apiClient";
 import { UNVERIFIED, describeBoolean, sourceLabel } from "@/lib/display";
 import { fromSearchParams } from "@/lib/validation";
 import type { RestaurantDetailResponse } from "@/types/api";
@@ -13,6 +13,7 @@ import type { Fact, Restaurant } from "@/types/restaurant";
 import { ConditionList } from "./ConditionList";
 import { EmptyState, primaryButtonClass, secondaryButtonClass } from "./EmptyState";
 import { RetryButton } from "./RetryButton";
+import { ServiceNotice } from "./ServiceNotice";
 import { ExternalLinks } from "./ExternalLinks";
 import { FavoriteButton } from "./FavoriteButton";
 import { FeedbackForm } from "./FeedbackForm";
@@ -107,7 +108,7 @@ export function RestaurantDetailView() {
         setState({
           key: requestKey,
           status: "error",
-          message: error instanceof ApiRequestError ? error.message : "通信に失敗しました。",
+          message: errorMessageOf(error),
           code: error instanceof ApiRequestError ? error.status : 0,
           retryAt: retryAfterSec ? Date.now() + retryAfterSec * 1000 : undefined,
         });
@@ -168,7 +169,7 @@ export function RestaurantDetailView() {
             </>
           }
         >
-          {current.message !== title && <p>{current.message}</p>}
+          {current.message !== title && <p className="whitespace-pre-line">{current.message}</p>}
         </EmptyState>
       </div>
     );
@@ -181,6 +182,8 @@ export function RestaurantDetailView() {
   return (
     <article className="fade-in space-y-10">
       {backLink}
+
+      <ServiceNotice services={current.data.services} note="取得できた情報だけを表示しています。" />
 
       {r.kind === "mock" && (
         <div className="flex items-start gap-3 rounded-sm border border-gold/40 bg-gold-soft/50 px-4 py-3 text-sm">

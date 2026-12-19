@@ -79,6 +79,19 @@ export interface RestaurantServiceDeps {
 }
 
 /**
+ * エラーから、画面に表示してよい理由を取り出す。
+ * アダプターは、利用者に見せてよい理由（APIキーやURLを含まない文）を error.userMessage に入れる約束。
+ * それ以外のエラーは中身を表示せず「原因不明」とする（秘密情報が漏れないようにするため）。
+ */
+export function userMessageOf(error: unknown): string {
+  if (typeof error === "object" && error !== null) {
+    const message = (error as { userMessage?: unknown }).userMessage;
+    if (typeof message === "string" && message.trim()) return message;
+  }
+  return "原因不明のエラーが発生しました。";
+}
+
+/**
  * 取得元が「呼び出し回数の上限（429）」で失敗したときに投げるエラーの約束事。
  * 例外オブジェクトに status: 429 があれば、retryAfterSec（待ち秒数）を読んで画面に伝える。
  */

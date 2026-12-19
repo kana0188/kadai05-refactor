@@ -18,6 +18,11 @@ export class ExternalApiError extends Error {
     super(message);
     this.name = "ExternalApiError";
   }
+
+  /** 画面に表示してよい理由（メッセージはこのファイルで決めた文だけなので、キーやURLは含まれない） */
+  get userMessage(): string {
+    return this.message;
+  }
 }
 
 /**

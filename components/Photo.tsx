@@ -32,8 +32,11 @@ export function Photo({ photo, className = "", sizes = "md" }: { photo?: Restaur
           ILLUSTRATION｜架空店舗
         </span>
       )}
-      {(failed || !photo) && sizes === "md" && (
-        <span className="absolute inset-x-0 bottom-3 text-center text-xs text-muted">写真を表示できません</span>
+      {/* 写真がない・読み込めなかったことは、小さい表示でも必ず伝える */}
+      {(failed || !photo) && (
+        <span className={`absolute inset-x-0 text-center text-muted ${sizes === "md" ? "bottom-3 text-xs" : "bottom-1 text-[10px]"}`}>
+          {failed ? "写真を読み込めませんでした" : "写真はありません"}
+        </span>
       )}
       {photo?.attributions && photo.attributions.length > 0 && !failed && (
         <figcaption className="absolute right-0 bottom-0 left-0 bg-gradient-to-t from-ink/60 to-transparent px-3 pt-6 pb-1.5 text-right text-[10px] text-ivory/90">

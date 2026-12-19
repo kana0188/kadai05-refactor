@@ -33,6 +33,19 @@ export class ApiRequestError extends Error {
   }
 }
 
+/**
+ * どんなエラーでも、画面に表示する文を必ず作る
+ * - サーバーが返したエラー：その内容
+ * - 通信そのものの失敗（オフラインなど）：接続の確認を促す
+ * - それ以外：エラーの種類を添える（中身は秘密情報を含む可能性があるので出さない）
+ */
+export function errorMessageOf(error: unknown): string {
+  if (error instanceof ApiRequestError) return error.message;
+  if (error instanceof TypeError) return "サーバーに接続できませんでした。インターネット接続をご確認ください。";
+  const kind = error instanceof Error ? error.name : typeof error;
+  return `予期しないエラーが発生しました（${kind}）。時間をおいてお試しください。`;
+}
+
 /** 結果を使い回す時間 */
 const CACHE_TTL_MS = 5 * 60_000;
 const MAX_CACHE_ENTRIES = 50;
@@ -55,7 +68,8 @@ async function handle<T>(res: Response): Promise<T> {
     // JSON でないエラー（ネットワーク機器のエラーページなど）
   }
   const retryAfter = body?.retryAfterSec ?? (Number(res.headers.get("retry-after")) || undefined);
-  throw new ApiRequestError(body?.error ?? "通信に失敗しました。", res.status, body?.details, retryAfter);
+  // サーバーがメッセージを返さなかった場合も、HTTPステータスを添えて必ず理由を伝える
+  throw new ApiRequestError(body?.error ?? `通信に失敗しました（HTTP ${res.status}）。`, res.status, body?.details, retryAfter);
 }
 
 /** 429 の待機中なら、サーバーに送らずにエラーにする */

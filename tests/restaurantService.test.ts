@@ -137,3 +137,20 @@ test("取得元がひとつもなければ unavailable", async () => {
   const res = await createRestaurantService(deps({ sources: [] })).search(input);
   assert.equal(res.status, "unavailable");
 });
+
+test("エラーは理由つきで必ず状態に入る（デモ用の取得元でも隠さない）", async () => {
+  const safe = Object.assign(new Error("APIキーが無効です。"), { userMessage: "APIキーが無効です。" });
+  const demo: RestaurantSource = { ...fakeSource("demo", "dm", [], { fail: safe }), isDemo: true };
+  const res = await createRestaurantService(deps({ sources: [demo] })).search(input);
+  const status = res.services.find((s) => s.service === "demo");
+  assert.equal(status?.state, "error");
+  assert.ok(status?.message?.includes("APIキーが無効です。"));
+});
+
+test("表示してよい理由がないエラーは、中身を出さずに「原因不明」とする", async () => {
+  const secret = new Error("https://example.com/?key=SECRET");
+  const res = await createRestaurantService(deps({ sources: [fakeSource("alpha", "aa", [], { fail: secret })] })).search(input);
+  const message = res.services.find((s) => s.service === "alpha")?.message ?? "";
+  assert.ok(message.includes("原因不明"));
+  assert.ok(!message.includes("SECRET"));
+});

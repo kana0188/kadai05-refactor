@@ -4,7 +4,7 @@ import { ArrowRight, Check, Heart, HeartOff, Star } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { getScene } from "@/data/scenes";
-import { ApiRequestError, requestRestaurant } from "@/lib/apiClient";
+import { errorMessageOf, requestRestaurant } from "@/lib/apiClient";
 import { formatDate, restaurantHref } from "@/lib/display";
 import { useFavorites, useFeedbacks, useIsClient } from "@/lib/hooks/useStorage";
 import { removeFavorite, updateFavoriteMemo, type FavoriteEntry, type FeedbackEntry } from "@/lib/storage";
@@ -177,7 +177,7 @@ export function FavoritesView() {
         (data) => active && setLoaded((prev) => ({ ...prev, [id]: { id, restaurant: data.restaurant } })),
         (error: unknown) => {
           if (!active) return;
-          const message = error instanceof ApiRequestError ? error.message : "店舗情報を取得できませんでした。";
+          const message = `店舗情報を取得できませんでした：${errorMessageOf(error)}`;
           setLoaded((prev) => ({ ...prev, [id]: { id, restaurant: null, error: message } }));
         },
       );

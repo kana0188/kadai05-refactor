@@ -51,6 +51,29 @@ function isBrowser(): boolean {
   return typeof window !== "undefined" && typeof window.localStorage !== "undefined";
 }
 
+/**
+ * 読み書きで起きた問題（画面に必ず表示するため、ここに記録しておく）
+ * キーごとに1件だけ持ち、問題が解消したら消す
+ */
+const problems = new Map<string, string>();
+let problemSnapshot: string | null = null;
+
+function setProblem(key: string, message: string | null): void {
+  const before = problems.get(key) ?? null;
+  if (before === message) return;
+  if (message) problems.set(key, message);
+  else problems.delete(key);
+  problemSnapshot = problems.size > 0 ? [...new Set(problems.values())].join("\n") : null;
+}
+
+/** 保存データの問題（なければ null）。画面の通知に使う */
+export function getStorageProblem(): string | null {
+  // 読み込み時の問題を検出するため、先に両方のデータを読んでおく
+  read(FAVORITES_KEY);
+  read(FEEDBACK_KEY);
+  return problemSnapshot;
+}
+
 /** useSyncExternalStore 用に、文字列が同じなら同じオブジェクトを返すキャッシュ */
 const cache = new Map<string, { raw: string | null; value: unknown }>();
 
@@ -60,19 +83,25 @@ function read<T>(key: string): Store<T> {
   try {
     raw = window.localStorage.getItem(key);
   } catch {
+    setProblem(key, "ブラウザの保存領域を読み込めませんでした。プライベートブラウズや、Cookie・サイトデータを禁止する設定になっていないかご確認ください。");
     return {};
   }
   const cached = cache.get(key);
   if (cached && cached.raw === raw) return cached.value as Store<T>;
 
   let value: Store<T> = {};
+  let broken = false;
   try {
     const parsed: unknown = raw ? JSON.parse(raw) : {};
     // 壊れたデータが入っていてもアプリが止まらないように、オブジェクト以外は無視する
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) value = parsed as Store<T>;
+    else broken = true;
   } catch {
-    value = {};
+    broken = true;
   }
+  // 無視したことは黙っておかず、画面で知らせる
+  const what = key === FAVORITES_KEY ? "お気に入り" : "利用後の記録";
+  setProblem(key, broken ? `保存されていた${what}のデータが壊れていたため、読み込めませんでした。` : null);
   cache.set(key, { raw, value });
   return value;
 }
@@ -81,11 +110,14 @@ function write<T>(key: string, value: Store<T>): void {
   if (!isBrowser()) return;
   try {
     window.localStorage.setItem(key, JSON.stringify(value));
-    window.dispatchEvent(new Event(STORAGE_EVENT));
+    setProblem(`write:${key}`, null);
   } catch {
     // 容量オーバーやプライベートモードなどで保存できない場合
-    window.alert("ブラウザに保存できませんでした。ストレージの設定をご確認ください。");
+    const message = "ブラウザに保存できませんでした。保存領域の空き容量や、プライベートブラウズの設定をご確認ください。";
+    setProblem(`write:${key}`, message);
+    window.alert(message);
   }
+  window.dispatchEvent(new Event(STORAGE_EVENT));
 }
 
 // ─────────────────────────────────────────────

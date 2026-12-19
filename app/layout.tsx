@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Cormorant_Garamond, Noto_Sans_JP, Noto_Serif_JP } from "next/font/google";
 import { Footer } from "@/components/Footer";
 import { Header } from "@/components/Header";
+import { StorageNotice } from "@/components/StorageNotice";
 import "./globals.css";
 
 /*
@@ -49,7 +50,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="ja" className={`${cormorant.variable} ${notoSerif.variable} ${notoSans.variable} antialiased`}>
       <body className="flex min-h-dvh flex-col">
         <Header />
-        <main className="flex-1">{children}</main>
+        <main className="flex-1">
+          <div className="px-5 sm:px-0">
+            <StorageNotice />
+          </div>
+          {children}
+        </main>
         <Footer />
       </body>
     </html>

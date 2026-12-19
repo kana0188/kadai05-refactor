@@ -19,7 +19,7 @@ import { evaluateRestaurant, recommend } from "@/lib/matching/recommend";
 import type { RestaurantDetailResponse, SearchResponse, ServiceStatus } from "@/types/api";
 import type { Restaurant } from "@/types/restaurant";
 import type { SearchInput, StructuredQuery } from "@/types/search";
-import { rateLimitRetryAfter, type FreeTextInterpreter, type RestaurantServiceDeps, type RestaurantSource } from "./ports";
+import { rateLimitRetryAfter, userMessageOf, type FreeTextInterpreter, type RestaurantServiceDeps, type RestaurantSource } from "./ports";
 
 export type DetailResult =
   | { ok: true; data: RestaurantDetailResponse }
@@ -52,11 +52,11 @@ export function createRestaurantService(deps: RestaurantServiceDeps): Restaurant
         service: service.id,
         label: service.label,
         state: "error",
-        message: "利用回数の上限に達したため、一時的に使用を控えています",
+        message: `利用回数の上限に達したため、一時的に使用を控えています（約${retryAfterSec}秒後に再開します）`,
         retryAfterSec,
       };
     }
-    return { service: service.id, label: service.label, state: "error", message: "現在、情報を取得できません" };
+    return { service: service.id, label: service.label, state: "error", message: `情報を取得できませんでした：${userMessageOf(error)}` };
   }
 
   const interpretedBy = (used: FreeTextInterpreter) =>
@@ -114,10 +114,9 @@ export function createRestaurantService(deps: RestaurantServiceDeps): Restaurant
       if (result.status === "fulfilled") {
         lists.push(result.value);
         if (reportsStatus(source)) services.push({ service: source.id, label: source.label, state: "ok" });
-      } else if (reportsStatus(source)) {
-        services.push(errorStatus(source, result.reason));
       } else {
-        logError(source.id, result.reason);
+        // エラーは取得元の種類にかかわらず必ず画面に出す
+        services.push(errorStatus(source, result.reason));
       }
     });
     if (interpreterStatus) services.push(interpreterStatus);
@@ -178,14 +177,15 @@ export function createRestaurantService(deps: RestaurantServiceDeps): Restaurant
         if (reportsStatus(source)) services.push({ service: source.id, label: source.label, state: "ok" });
       } else {
         failed = true;
-        if (reportsStatus(source)) services.push(errorStatus(source, result.reason));
-        else logError(source.id, result.reason);
+        services.push(errorStatus(source, result.reason));
       }
     });
 
     if (found.length === 0) {
+      // 失敗した理由も画面に出す
+      const reasons = services.filter((s) => s.state === "error").map((s) => `${s.label}：${s.message}`);
       return failed
-        ? { ok: false, status: 503, error: "現在、店舗情報を取得できません。" }
+        ? { ok: false, status: 503, error: ["現在、店舗情報を取得できません。", ...reasons].join("\n") }
         : { ok: false, status: 404, error: "店舗が見つかりませんでした。" };
     }
     // 検索時に照合済みの組なので、取得できたものをそのまま統合する

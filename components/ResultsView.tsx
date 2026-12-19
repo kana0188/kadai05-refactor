@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { budgetLabel, getPreference, timeSlotLabel } from "@/data/options";
 import { getScene } from "@/data/scenes";
-import { ApiRequestError, requestSearch } from "@/lib/apiClient";
+import { ApiRequestError, errorMessageOf, requestSearch } from "@/lib/apiClient";
 import { fromSearchParams, toSearchParams } from "@/lib/validation";
 import type { ApiMode, QuerySummary, SearchResponse } from "@/types/api";
 import type { SearchInput } from "@/types/search";
@@ -166,7 +166,7 @@ export function ResultsView() {
       (data) => active && setState({ key: requestKey, status: "done", data }),
       (error: unknown) => {
         if (!active) return;
-        const message = error instanceof ApiRequestError ? error.message : "通信に失敗しました。接続をご確認ください。";
+        const message = errorMessageOf(error);
         const retryAt = retryAtFrom(error instanceof ApiRequestError ? error.retryAfterSec : undefined);
         setState({ key: requestKey, status: "error", message, retryAt });
       },
@@ -231,7 +231,7 @@ export function ResultsView() {
             </>
           }
         >
-          <p>{current.message}</p>
+          <p className="whitespace-pre-line">{current.message}</p>
         </EmptyState>
       )}
 
@@ -268,7 +268,10 @@ function ResultBody({
   return (
     <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_18rem]">
       <div className="space-y-6 lg:order-1">
-        {data.mode === "live" && <ServiceNotice services={data.services} />}
+        <ServiceNotice
+          services={data.services}
+          note={data.status === "unavailable" ? "店舗情報を取得できなかったため、候補は表示していません。" : undefined}
+        />
         {data.message && data.status === "ok" && <p className="text-sm text-caution">{data.message}</p>}
 
         {data.status === "unsupported-area" && (
