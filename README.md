@@ -83,10 +83,7 @@ https://kadai05-refactor-delta.vercel.app/
 
 ## ⑦フリー項目（感想、シェアしたいこと等なんでも）
 - [感想]
-  - 出張でかなりのハードスケジュールでした。泣
-  - Next.jsを使って、フロントエンドとバックエンドの両方を持つWebアプリを制作。初めてVercelにデプロイしてみたのもチャレンジでした。
-  - 講座にリアルタイムで参加できなくて寂しかったです。。。今週乗り越えよう！
-  - 追記。みなさんの課題を見て、Googleの地図を埋め込んで駅から何分とか視覚的なイメージを持てる機能や先方のオフィスから近いお店を提案する機能を追加したいと思いました。
+  - 提出遅れて申し訳ございません！今年の山場はもう乗り越えられたので、あとは年末まで体調管理してしっかり学んでいきます！
 - [参考記事]
   - 1. [Google Places API（New）ドキュメント](https://developers.google.com/maps/documentation/places/web-service/overview)
   - 2. [ホットペッパーグルメ グルメサーチAPI リファレンス](https://webservice.recruit.co.jp/doc/hotpepper/reference.html)
