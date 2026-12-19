@@ -9,11 +9,10 @@
  *   photoUri にはAPIキーが含まれません。
  */
 import { connection, NextResponse, type NextRequest } from "next/server";
-import { clientKey, isRateLimited, tooManyRequests } from "@/lib/rateLimit";
+import { clientKey, isRateLimited, RATE_LIMITS, tooManyRequests } from "@/lib/rateLimit";
 import { getPhotoResolver } from "@/lib/container";
 import { describeError, ExternalApiError } from "@/lib/services/http";
 
-const PHOTO_LIMIT_PER_MINUTE = 60;
 
 export async function GET(request: NextRequest) {
   // ビルド時に結果が固定されないよう、「リクエストのたびに実行する」ことを明示する
@@ -23,7 +22,7 @@ export async function GET(request: NextRequest) {
   if (!photos) {
     return NextResponse.json({ error: "写真を取得できません。" }, { status: 404 });
   }
-  const wait = isRateLimited(`photo:${clientKey(request)}`, PHOTO_LIMIT_PER_MINUTE);
+  const wait = isRateLimited(`photo:${clientKey(request)}`, RATE_LIMITS.photo);
   if (wait) return tooManyRequests("リクエストが多すぎます。", wait);
 
   const name = request.nextUrl.searchParams.get("name") ?? "";

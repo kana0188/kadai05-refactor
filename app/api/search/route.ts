@@ -11,16 +11,15 @@
  *     "budgetMax": 20000, "preferences": [{ "id": "private-room", "level": "must" }] }
  */
 import { NextResponse } from "next/server";
-import { clientKey, isRateLimited, tooManyRequests } from "@/lib/rateLimit";
+import { clientKey, isRateLimited, RATE_LIMITS, tooManyRequests } from "@/lib/rateLimit";
 import { getRestaurantService } from "@/lib/container";
 import { validateSearchInput } from "@/lib/validation";
 import type { ApiErrorResponse, SearchResponse } from "@/types/api";
 
-const SEARCH_LIMIT_PER_MINUTE = 20;
 
 export async function POST(request: Request): Promise<NextResponse<SearchResponse | ApiErrorResponse>> {
   // 1. 過剰なリクエストを防ぐ
-  const wait = isRateLimited(`search:${clientKey(request)}`, SEARCH_LIMIT_PER_MINUTE);
+  const wait = isRateLimited(`search:${clientKey(request)}`, RATE_LIMITS.search);
   if (wait) {
     return tooManyRequests(`短時間に多くの検索が行われました。${wait}秒ほど待ってからお試しください。`, wait) as NextResponse<ApiErrorResponse>;
   }

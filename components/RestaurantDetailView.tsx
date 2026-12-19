@@ -1,15 +1,11 @@
-"use client";
-
 import { ArrowLeft, Info, NotebookPen, Star, Store, TriangleAlert } from "lucide-react";
 import Link from "next/link";
-import { useParams, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { getScene } from "@/data/scenes";
-import { ApiRequestError, errorMessageOf, requestRestaurant } from "@/lib/apiClient";
 import { UNVERIFIED, describeBoolean, sourceLabel } from "@/lib/display";
-import { fromSearchParams } from "@/lib/validation";
 import type { RestaurantDetailResponse } from "@/types/api";
 import type { Fact, Restaurant } from "@/types/restaurant";
+import type { SearchInput } from "@/types/search";
 import { ConditionList } from "./ConditionList";
 import { EmptyState, primaryButtonClass, secondaryButtonClass } from "./EmptyState";
 import { RetryButton } from "./RetryButton";
@@ -19,10 +15,6 @@ import { FavoriteButton } from "./FavoriteButton";
 import { FeedbackForm } from "./FeedbackForm";
 import { MatchScore, ScoreBreakdownList } from "./MatchScore";
 import { Photo } from "./Photo";
-
-type FetchState =
-  | { key: string; status: "done"; data: RestaurantDetailResponse }
-  | { key: string; status: "error"; message: string; code: number; retryAt?: number };
 
 function Section({ title, english, children }: { title: string; english: string; children: ReactNode }) {
   return (
@@ -80,110 +72,90 @@ function InfoTable({ r }: { r: Restaurant }) {
   );
 }
 
-export function RestaurantDetailView() {
-  const { id: rawId } = useParams<{ id: string }>();
-  const id = decodeURIComponent(rawId);
-  const params = useSearchParams();
-  const paramsKey = params.toString();
-  // 検索条件付きで開かれた場合は、その条件での評価も表示する
-  const input = useMemo(() => {
-    const p = new URLSearchParams(paramsKey);
-    if (!p.has("scene")) return null;
-    const parsed = fromSearchParams(p);
-    return parsed.ok ? parsed.value : null;
-  }, [paramsKey]);
-
-  const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState<FetchState | null>(null);
-  const requestKey = `${id}?${paramsKey}#${attempt}`;
-
-  useEffect(() => {
-    // 画面を離れたら結果を反映しない（リクエストは中断せず、戻ってきたときに使い回す）
-    let active = true;
-    requestRestaurant(id, input, { force: attempt > 0 }).then(
-      (data) => active && setState({ key: requestKey, status: "done", data }),
-      (error: unknown) => {
-        if (!active) return;
-        const retryAfterSec = error instanceof ApiRequestError ? error.retryAfterSec : undefined;
-        setState({
-          key: requestKey,
-          status: "error",
-          message: errorMessageOf(error),
-          code: error instanceof ApiRequestError ? error.status : 0,
-          retryAt: retryAfterSec ? Date.now() + retryAfterSec * 1000 : undefined,
-        });
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [id, input, requestKey, attempt]);
-
-  const backHref = input ? `/results?${paramsKey}` : "/";
-  const backLabel = input ? "検索結果に戻る" : "トップページへ";
-  const current = state?.key === requestKey ? state : null;
-
-  const backLink = (
-    <Link href={backHref} className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-forest">
+/** 「検索結果に戻る」または「トップページへ」のリンク */
+export function BackLink({ href, label }: { href: string; label: string }) {
+  return (
+    <Link href={href} className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-forest">
       <ArrowLeft className="size-4" strokeWidth={1.6} aria-hidden />
-      {backLabel}
+      {label}
     </Link>
   );
+}
 
-  if (!current) {
-    return (
-      <div className="space-y-8" role="status" aria-label="読み込み中">
-        {backLink}
-        <div className="skeleton aspect-[16/9] w-full" />
-        <div className="skeleton h-8 w-1/2" />
-        <div className="skeleton h-4 w-1/3" />
-        <div className="grid gap-4 md:grid-cols-2">
-          <div className="skeleton h-40" />
-          <div className="skeleton h-40" />
-        </div>
+/** 読み込み中の表示 */
+export function DetailSkeleton() {
+  return (
+    <div className="space-y-8" role="status" aria-label="読み込み中">
+      <div className="skeleton aspect-[16/9] w-full" />
+      <div className="skeleton h-8 w-1/2" />
+      <div className="skeleton h-4 w-1/3" />
+      <div className="grid gap-4 md:grid-cols-2">
+        <div className="skeleton h-40" />
+        <div className="skeleton h-40" />
       </div>
-    );
-  }
+    </div>
+  );
+}
 
-  if (current.status === "error") {
-    const title = current.code === 404 ? "店舗が見つかりませんでした。" : "現在、店舗情報を取得できません。";
-    return (
-      <div className="space-y-8">
-        {backLink}
-        <EmptyState
-          icon={Store}
-          title={title}
-          actions={
-            <>
-              {current.code !== 404 && current.code !== 400 && (
-                <RetryButton
-                  onRetry={() => setAttempt((n) => n + 1)}
-                  retryAt={current.retryAt}
-                  label="再読み込み"
-                  className={primaryButtonClass}
-                />
-              )}
-              <Link href={backHref} className={secondaryButtonClass}>
-                {backLabel}
-              </Link>
-            </>
-          }
-        >
-          {current.message !== title && <p className="whitespace-pre-line">{current.message}</p>}
-        </EmptyState>
-      </div>
-    );
-  }
+/** 店舗情報を取得できなかったときの表示（理由を必ず表示する） */
+export function DetailError({
+  status,
+  message,
+  retryAfterSec,
+  back,
+}: {
+  status: number;
+  message: string;
+  retryAfterSec?: number;
+  back: { href: string; label: string };
+}) {
+  const title = status === 404 ? "店舗が見つかりませんでした。" : "現在、店舗情報を取得できません。";
+  return (
+    <div className="space-y-8">
+      <BackLink {...back} />
+      <EmptyState
+        icon={Store}
+        title={title}
+        actions={
+          <>
+            {status !== 404 && status !== 400 && (
+              <RetryButton retryAfterSec={retryAfterSec} label="再読み込み" className={primaryButtonClass} />
+            )}
+            <Link href={back.href} className={secondaryButtonClass}>
+              {back.label}
+            </Link>
+          </>
+        }
+      >
+        {message !== title && <p className="whitespace-pre-line">{message}</p>}
+      </EmptyState>
+    </div>
+  );
+}
 
-  const { restaurant: r, evaluation } = current.data;
+/**
+ * 店舗詳細の本体（サーバーコンポーネント）
+ * データはサーバー側（app/restaurants/[id]/page.tsx）で取得済みのものを受け取って表示するだけです。
+ * お気に入りボタン・評価フォームなど、操作が必要な部分だけがクライアントコンポーネントです。
+ */
+export function RestaurantDetailView({
+  data,
+  input,
+  back,
+}: {
+  data: RestaurantDetailResponse;
+  input: SearchInput | null;
+  back: { href: string; label: string };
+}) {
+  const { restaurant: r, evaluation } = data;
   const scene = input ? getScene(input.scene) : null;
   const points = r.mock?.highlights ?? r.features?.value ?? [];
 
   return (
     <article className="fade-in space-y-10">
-      {backLink}
+      <BackLink {...back} />
 
-      <ServiceNotice services={current.data.services} note="取得できた情報だけを表示しています。" />
+      <ServiceNotice services={data.services} note="取得できた情報だけを表示しています。" />
 
       {r.kind === "mock" && (
         <div className="flex items-start gap-3 rounded-sm border border-gold/40 bg-gold-soft/50 px-4 py-3 text-sm">

@@ -1,31 +1,27 @@
-"use client";
-
-import { LayoutGrid, ListOrdered, MapPinOff, Pencil, SearchX, Table2, WifiOff } from "lucide-react";
+import { ListOrdered, MapPinOff, Pencil, SearchX, WifiOff } from "lucide-react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
 import { budgetLabel, getPreference, timeSlotLabel } from "@/data/options";
 import { getScene } from "@/data/scenes";
-import { ApiRequestError, errorMessageOf, requestSearch } from "@/lib/apiClient";
-import { fromSearchParams, toSearchParams } from "@/lib/validation";
+import { toSearchParams } from "@/lib/validation";
 import type { ApiMode, QuerySummary, SearchResponse } from "@/types/api";
 import type { SearchInput } from "@/types/search";
 import { ComparisonTable } from "./ComparisonTable";
 import { EmptyState, primaryButtonClass, secondaryButtonClass } from "./EmptyState";
-import { LoadingState } from "./LoadingState";
 import { RestaurantCard } from "./RestaurantCard";
+import { ResultsSwitcher } from "./ResultsSwitcher";
 import { RetryButton } from "./RetryButton";
 import { ServiceNotice } from "./ServiceNotice";
 
-type FetchState =
-  | { key: string; status: "done"; data: SearchResponse }
-  | { key: string; status: "error"; message: string; retryAt?: number };
-
-/** 秒数から「再試行できる時刻」を作る */
-const retryAtFrom = (sec?: number) => (sec ? Date.now() + sec * 1000 : undefined);
+/**
+ * 検索結果の表示部品（サーバーコンポーネント）
+ *
+ * データは app/results/page.tsx でサーバー側で取得し、ここに渡します。
+ * 「カード／比較表」の切り替えだけが操作を伴うため、その部分（ResultsSwitcher）だけが
+ * クライアントコンポーネントです。
+ */
 
 /** 入力された検索条件を、短いラベルの列として表示する */
-function ConditionSummary({ input, editHref }: { input: SearchInput; editHref: string }) {
+export function ConditionSummary({ input, editHref }: { input: SearchInput; editHref: string }) {
   const items = [
     getScene(input.scene)?.label,
     input.area,
@@ -145,123 +141,77 @@ function SortExplanation({ mode }: { mode: ApiMode }) {
   );
 }
 
-export function ResultsView() {
-  const params = useSearchParams();
-  const paramsKey = params.toString();
-  // URLの検索条件を検証して、検索に使う値にする
-  const parsed = useMemo(() => fromSearchParams(new URLSearchParams(paramsKey)), [paramsKey]);
-  const [attempt, setAttempt] = useState(0);
-  const [view, setView] = useState<"cards" | "table">("cards");
-  const [state, setState] = useState<FetchState | null>(null);
-
-  const requestKey = `${paramsKey}#${attempt}`;
-
-  useEffect(() => {
-    if (!parsed.ok) return;
-    // 画面を離れたら結果を反映しない。
-    // リクエスト自体は中断しない（同じ条件で戻ってきたとき、その結果を使い回せるようにするため）
-    let active = true;
-    // 「再検索する」を押したとき（attempt > 0）だけ、保存済みの結果を使わずに取り直す
-    requestSearch(parsed.value, { force: attempt > 0 }).then(
-      (data) => active && setState({ key: requestKey, status: "done", data }),
-      (error: unknown) => {
-        if (!active) return;
-        const message = errorMessageOf(error);
-        const retryAt = retryAtFrom(error instanceof ApiRequestError ? error.retryAfterSec : undefined);
-        setState({ key: requestKey, status: "error", message, retryAt });
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [parsed, requestKey, attempt]);
-
-  // URLの条件が不正な場合
-  if (!parsed.ok) {
-    return (
-      <EmptyState
-        icon={SearchX}
-        title="検索条件を読み取れませんでした。"
-        actions={
-          <Link href="/#search" className={primaryButtonClass}>
-            条件を入力する
-          </Link>
-        }
-      >
-        <ul>
-          {parsed.errors.map((e) => (
-            <li key={e}>{e}</li>
-          ))}
-        </ul>
-      </EmptyState>
-    );
-  }
-
-  const input = parsed.value;
-  const editHref = `/?${toSearchParams(input).toString()}#search`;
-  const current = state?.key === requestKey ? state : null;
-  const retry = () => setAttempt((n) => n + 1);
-
+/** 検索結果ページの見出し＋検索条件（検索が終わる前から表示できる） */
+export function ResultsHeader({ input }: { input: SearchInput }) {
   return (
-    <div className="space-y-10">
-      <div className="space-y-6">
-        <div className="space-y-3">
-          <p className="font-display text-base tracking-[0.2em] text-gold uppercase">Your Selection</p>
-          <h1 className="font-serif text-2xl leading-snug font-medium text-forest sm:text-[2rem]">
-            あなたの目的に合わせて、
-            <br className="sm:hidden" />
-            候補を厳選しました。
-          </h1>
-        </div>
-        <ConditionSummary input={input} editHref={editHref} />
+    <div className="space-y-6">
+      <div className="space-y-3">
+        <p className="font-display text-base tracking-[0.2em] text-gold uppercase">Your Selection</p>
+        <h1 className="font-serif text-2xl leading-snug font-medium text-forest sm:text-[2rem]">
+          あなたの目的に合わせて、
+          <br className="sm:hidden" />
+          候補を厳選しました。
+        </h1>
       </div>
-
-      {!current && <LoadingState />}
-
-      {current?.status === "error" && (
-        <EmptyState
-          icon={WifiOff}
-          title="現在、一部の店舗情報を取得できません。"
-          actions={
-            <>
-              <RetryButton onRetry={retry} retryAt={current.retryAt} label="もう一度探す" className={primaryButtonClass} />
-              <Link href={editHref} className={secondaryButtonClass}>
-                条件を変更する
-              </Link>
-            </>
-          }
-        >
-          <p className="whitespace-pre-line">{current.message}</p>
-        </EmptyState>
-      )}
-
-      {current?.status === "done" && <ResultBody data={current.data} input={current.data.query.input} view={view} setView={setView} editHref={editHref} retry={retry} />}
+      <ConditionSummary input={input} editHref={editHrefOf(input)} />
     </div>
   );
 }
 
-function ResultBody({
-  data,
-  input,
-  view,
-  setView,
-  editHref,
-  retry,
-}: {
-  data: SearchResponse;
-  input: SearchInput;
-  view: "cards" | "table";
-  setView: (v: "cards" | "table") => void;
-  editHref: string;
-  retry: () => void;
-}) {
+/** 「条件を編集」のリンク先（入力済みのフォームに戻る） */
+export const editHrefOf = (input: SearchInput) => `/?${toSearchParams(input).toString()}#search`;
+
+/** URLの検索条件が正しくないとき */
+export function InvalidQuery({ errors }: { errors: string[] }) {
+  return (
+    <EmptyState
+      icon={SearchX}
+      title="検索条件を読み取れませんでした。"
+      actions={
+        <Link href="/#search" className={primaryButtonClass}>
+          条件を入力する
+        </Link>
+      }
+    >
+      <ul>
+        {errors.map((e) => (
+          <li key={e}>{e}</li>
+        ))}
+      </ul>
+    </EmptyState>
+  );
+}
+
+/** 検索そのものができなかったとき（回数制限・予期しないエラー）。理由は必ず表示する */
+export function SearchFailed({ input, message, retryAfterSec }: { input: SearchInput; message: string; retryAfterSec?: number }) {
+  return (
+    <EmptyState
+      icon={WifiOff}
+      title="現在、店舗情報を取得できません。"
+      actions={
+        <>
+          <RetryButton retryAfterSec={retryAfterSec} label="もう一度探す" className={primaryButtonClass} />
+          <Link href={editHrefOf(input)} className={secondaryButtonClass}>
+            条件を変更する
+          </Link>
+        </>
+      }
+    >
+      <p className="whitespace-pre-line">{message}</p>
+    </EmptyState>
+  );
+}
+
+export function ResultBody({ data }: { data: SearchResponse }) {
+  const input = data.query.input;
+  const editHref = editHrefOf(input);
   const editActions = (
     <>
       <Link href={editHref} className={primaryButtonClass}>
         <Pencil className="size-4" strokeWidth={1.6} aria-hidden />
         条件を見直す
       </Link>
-      <RetryButton onRetry={retry} retryAt={retryAtFrom(data.retryAfterSec)} label="再検索する" className={secondaryButtonClass} />
+      <RetryButton retryAfterSec={data.retryAfterSec} label="再検索する" className={secondaryButtonClass} />
     </>
   );
 
@@ -307,47 +257,24 @@ function ResultBody({
 
         {data.status === "ok" && (
           <>
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <p className="font-serif text-[15px] text-ink">
-                {data.results.length < 3
-                  ? `条件に合うお店は ${data.results.length} 軒でした。`
-                  : `${data.results.length} 軒をご提案します。`}
-              </p>
-              <div role="tablist" aria-label="表示の切り替え" className="inline-flex rounded-full border border-line bg-surface p-0.5 text-sm">
-                {(
-                  [
-                    ["cards", "カードで見る", LayoutGrid],
-                    ["table", "比較する", Table2],
-                  ] as const
-                ).map(([key, label, Icon]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    role="tab"
-                    aria-selected={view === key}
-                    onClick={() => setView(key)}
-                    className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 transition-colors ${
-                      view === key ? "bg-forest text-ivory" : "text-muted hover:text-ink"
-                    }`}
-                  >
-                    <Icon className="size-3.5" strokeWidth={1.6} aria-hidden />
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <SortExplanation mode={data.mode} />
-
-            {view === "cards" ? (
-              <div className="space-y-8">
-                {data.results.map((rec) => (
-                  <RestaurantCard key={rec.restaurant.id} recommendation={rec} input={input} />
-                ))}
-              </div>
-            ) : (
-              <ComparisonTable results={data.results} input={input} />
-            )}
+            <ResultsSwitcher
+              summary={
+                <p className="font-serif text-[15px] text-ink">
+                  {data.results.length < 3
+                    ? `条件に合うお店は ${data.results.length} 軒でした。`
+                    : `${data.results.length} 軒をご提案します。`}
+                </p>
+              }
+              explanation={<SortExplanation mode={data.mode} />}
+              cards={
+                <div className="space-y-8">
+                  {data.results.map((rec) => (
+                    <RestaurantCard key={rec.restaurant.id} recommendation={rec} input={input} />
+                  ))}
+                </div>
+              }
+              table={<ComparisonTable results={data.results} input={input} />}
+            />
 
             <div className="space-y-1.5 text-xs leading-relaxed text-muted">
               <p>※ 順位は Scene. がシーンとの相性から選んだ順番で、一般的な人気ランキングではありません。</p>

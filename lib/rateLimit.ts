@@ -42,8 +42,16 @@ export function tooManyRequests(message: string, retryAfterSec: number): Respons
   );
 }
 
+/** 1分あたりの上限回数（Route Handler とページの両方で同じ値を使う） */
+export const RATE_LIMITS = { search: 20, detail: 60, photo: 60 } as const;
+
+/** ヘッダーから利用者を識別するキー（IPアドレス）を取り出す */
+export function clientKeyFromHeaders(headers: Headers): string {
+  const forwarded = headers.get("x-forwarded-for");
+  return forwarded?.split(",")[0]?.trim() || headers.get("x-real-ip") || "local";
+}
+
 /** リクエストから利用者を識別するキー（IPアドレス）を取り出す */
 export function clientKey(request: Request): string {
-  const forwarded = request.headers.get("x-forwarded-for");
-  return forwarded?.split(",")[0]?.trim() || request.headers.get("x-real-ip") || "local";
+  return clientKeyFromHeaders(request.headers);
 }

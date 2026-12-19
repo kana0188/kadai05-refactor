@@ -1,6 +1,9 @@
 /**
  * ブラウザから自分のサーバー（Route Handler）を呼び出す関数
  *
+ * 検索結果・店舗詳細のページは、サーバーコンポーネントでデータを取得するため、この関数を使いません。
+ * ブラウザに保存した店舗ID（お気に入り）から店舗情報を取り直すときだけ使います。
+ *
  * ブラウザは Google やホットペッパーに直接アクセスしません。
  * 必ず自分のサーバーの /api/... を呼び出し、サーバーが外部APIとやり取りします。
  *
@@ -17,7 +20,7 @@
  * ⚠️ 保存先はブラウザのメモリなので、ページを再読み込みすると消えます。
  */
 import { toSearchParams } from "@/lib/validation";
-import type { ApiErrorResponse, RestaurantDetailResponse, SearchResponse } from "@/types/api";
+import type { ApiErrorResponse, RestaurantDetailResponse } from "@/types/api";
 import type { SearchInput } from "@/types/search";
 
 export class ApiRequestError extends Error {
@@ -52,11 +55,11 @@ const MAX_CACHE_ENTRIES = 50;
 /** 店舗詳細を同時に取りに行く数の上限 */
 const MAX_CONCURRENT_DETAILS = 2;
 
-type Kind = "search" | "detail";
+type Kind = "detail";
 
 const cache = new Map<string, { data: unknown; expiresAt: number }>();
 const inFlight = new Map<string, Promise<unknown>>();
-const blockedUntil: Record<Kind, number> = { search: 0, detail: 0 };
+const blockedUntil: Record<Kind, number> = { detail: 0 };
 
 /** レスポンスを確認し、エラーならサーバーが返したメッセージで例外を投げる */
 async function handle<T>(res: Response): Promise<T> {
@@ -147,22 +150,6 @@ async function cachedRequest<T>(
   } finally {
     inFlight.delete(key);
   }
-}
-
-/**
- * 検索：POST /api/search
- * @param force true のときは保存済みの結果を使わずに取り直す（「再検索する」ボタン用）
- */
-export async function requestSearch(input: SearchInput, options: { force?: boolean } = {}): Promise<SearchResponse> {
-  const body = JSON.stringify(input);
-  return cachedRequest<SearchResponse>(
-    "search",
-    `search:${body}`,
-    options.force ?? false,
-    () => fetch("/api/search", { method: "POST", headers: { "Content-Type": "application/json" }, body }),
-    // 「現在取得できません」のような一時的な結果は保存しない
-    (data) => data.status !== "unavailable" && !data.services.some((s) => s.state === "error"),
-  );
 }
 
 /** 店舗詳細：GET /api/restaurants/[id]（検索条件があれば評価も一緒に取得） */
