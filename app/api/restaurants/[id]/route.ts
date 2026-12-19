@@ -8,7 +8,7 @@
  */
 import { NextResponse, type NextRequest } from "next/server";
 import { clientKey, isRateLimited, tooManyRequests } from "@/lib/rateLimit";
-import { getRestaurantDetail } from "@/lib/services/restaurantService";
+import { getRestaurantService } from "@/lib/container";
 import { fromSearchParams } from "@/lib/validation";
 import type { ApiErrorResponse, RestaurantDetailResponse } from "@/types/api";
 
@@ -30,7 +30,7 @@ export async function GET(
   const input = validation?.ok ? validation.value : null;
 
   try {
-    const result = await getRestaurantDetail(decodeURIComponent(id), input);
+    const result = await getRestaurantService().getDetail(decodeURIComponent(id), input);
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
     return NextResponse.json(result.data);
   } catch (error) {

@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { getModeInfo } from "@/lib/services/restaurantService";
+import { getModeInfo } from "@/lib/container";
 
 /**
  * 画面上部のモード表示（サーバーコンポーネント）

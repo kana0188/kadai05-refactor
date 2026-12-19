@@ -100,8 +100,8 @@ export interface StructuredQuery {
   interpretedNotes: string[];
   /** 推薦理由の文中に入れる、今回のシーンを表すフレーズ */
   scenePhrase: string;
-  /** 解釈を行ったのが Gemini かルールベースか */
-  interpretedBy: "gemini" | "rules";
+  /** 解釈を行ったもの（例：{ id: "gemini", label: "Gemini による解釈" }） */
+  interpretedBy: { id: string; label: string };
 }
 
 /**

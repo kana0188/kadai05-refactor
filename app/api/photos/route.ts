@@ -9,9 +9,8 @@
  *   photoUri にはAPIキーが含まれません。
  */
 import { connection, NextResponse, type NextRequest } from "next/server";
-import { getServerConfig } from "@/lib/config";
 import { clientKey, isRateLimited, tooManyRequests } from "@/lib/rateLimit";
-import { getPhotoUri, isValidPhotoName } from "@/lib/services/googlePlaces";
+import { getPhotoResolver } from "@/lib/container";
 import { describeError, ExternalApiError } from "@/lib/services/http";
 
 const PHOTO_LIMIT_PER_MINUTE = 60;
@@ -19,8 +18,9 @@ const PHOTO_LIMIT_PER_MINUTE = 60;
 export async function GET(request: NextRequest) {
   // ビルド時に結果が固定されないよう、「リクエストのたびに実行する」ことを明示する
   await connection();
-  const config = getServerConfig();
-  if (config.mode !== "live" || !config.googlePlacesApiKey) {
+  // 写真の取得元はアダプターとして外から受け取る（使えない設定なら null）
+  const photos = getPhotoResolver();
+  if (!photos) {
     return NextResponse.json({ error: "写真を取得できません。" }, { status: 404 });
   }
   const wait = isRateLimited(`photo:${clientKey(request)}`, PHOTO_LIMIT_PER_MINUTE);
@@ -28,12 +28,12 @@ export async function GET(request: NextRequest) {
 
   const name = request.nextUrl.searchParams.get("name") ?? "";
   // 決まった形式の写真名だけを受け付ける（任意のURLへのアクセスに悪用されないように）
-  if (!isValidPhotoName(name)) {
+  if (!photos.isValidName(name)) {
     return NextResponse.json({ error: "写真の指定が正しくありません。" }, { status: 400 });
   }
 
   try {
-    const uri = await getPhotoUri(config.googlePlacesApiKey, name);
+    const uri = await photos.resolve(name);
     if (!uri) return NextResponse.json({ error: "写真が見つかりません。" }, { status: 404 });
     return NextResponse.redirect(uri, 302);
   } catch (error) {

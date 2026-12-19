@@ -12,7 +12,7 @@
  */
 import { NextResponse } from "next/server";
 import { clientKey, isRateLimited, tooManyRequests } from "@/lib/rateLimit";
-import { searchRestaurants } from "@/lib/services/restaurantService";
+import { getRestaurantService } from "@/lib/container";
 import { validateSearchInput } from "@/lib/validation";
 import type { ApiErrorResponse, SearchResponse } from "@/types/api";
 
@@ -41,7 +41,7 @@ export async function POST(request: Request): Promise<NextResponse<SearchRespons
 
   // 4. サービス層で検索する（モード切り替えはサービス層の中で行われる）
   try {
-    const result = await searchRestaurants(validation.value);
+    const result = await getRestaurantService().search(validation.value);
     return NextResponse.json(result);
   } catch (error) {
     console.error("[scene] search failed:", error instanceof Error ? error.name : "UnknownError");

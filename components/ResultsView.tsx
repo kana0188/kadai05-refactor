@@ -98,7 +98,7 @@ function CriteriaPanel({ query }: { query: QuerySummary }) {
         <div className="space-y-2 border-t border-line pt-4">
           <p className="text-[11px] tracking-[0.15em] text-muted">
             ご希望の文章から読み取ったこと
-            <span className="ml-1 text-[10px]">（{query.interpretedBy === "gemini" ? "Gemini による解釈" : "キーワードによる簡易解釈"}）</span>
+            <span className="ml-1 text-[10px]">（{query.interpretedBy.label}）</span>
           </p>
           <ul className="space-y-1 text-[13px] text-ink/90">
             {query.interpretedNotes.map((n) => (

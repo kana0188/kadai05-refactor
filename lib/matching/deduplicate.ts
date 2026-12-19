@@ -1,7 +1,7 @@
 /**
  * 同一店舗の照合（ライブモード用）
  *
- * Google Places とホットペッパーでは店舗IDが異なるため、
+ * 取得元（ホットペッパー・Google Places など）ごとに店舗IDが異なるため、
  * 「店名が似ている」かつ「位置が十分に近い」場合のみ、同じ店舗とみなします。
  *
  * 誤って別の店舗の情報を混ぜてしまうことの方が問題が大きいため、判定は厳しめにしています。
@@ -54,54 +54,76 @@ export function distanceMeters(a: { lat: number; lng: number }, b: { lat: number
 const digits = (s?: string) => (s ?? "").replace(/\D/g, "");
 
 /** 同一店舗とみなせるか */
-export function isSameRestaurant(hp: Restaurant, gp: Restaurant): boolean {
+export function isSameRestaurant(a: Restaurant, b: Restaurant): boolean {
   // 電話番号が両方あり一致すれば、同一店舗とみなす
-  if (hp.phone && gp.phone && digits(hp.phone).length >= 10 && digits(hp.phone) === digits(gp.phone)) return true;
+  if (a.phone && b.phone && digits(a.phone).length >= 10 && digits(a.phone) === digits(b.phone)) return true;
   // 位置情報がない場合は判断できないので統合しない
-  if (!hp.location || !gp.location) return false;
-  const distance = distanceMeters(hp.location, gp.location);
-  const similarity = nameSimilarity(hp.name, gp.name);
+  if (!a.location || !b.location) return false;
+  const distance = distanceMeters(a.location, b.location);
+  const similarity = nameSimilarity(a.name, b.name);
   return distance <= 80 && similarity >= 0.6;
 }
 
-/** ホットペッパーの店舗を基本に、Google の評価・写真・リンクを追加する */
-export function mergePair(hp: Restaurant, gp: Restaurant): Restaurant {
-  return {
-    ...hp,
-    id: `${hp.id}~${gp.id}`,
-    // 予算・営業時間はホットペッパーにない場合のみ Google の値を使う（取得元は Fact に残る）
-    budget: hp.budget ?? gp.budget,
-    openingHours: hp.openingHours ?? gp.openingHours,
-    rating: gp.rating,
-    photos: [...hp.photos, ...gp.photos],
-    links: { ...hp.links, googleMaps: gp.links.googleMaps, website: gp.links.website },
-    location: hp.location ?? gp.location,
-    phone: hp.phone ?? gp.phone,
-    sources: ["hotpepper", "google"],
-  };
+/** undefined の項目を取り除く（統合時に、値のある項目を上書きしないため） */
+function defined<T extends object>(obj: T): Partial<T> {
+  return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)) as Partial<T>;
 }
 
 /**
- * 2つのサービスの候補を照合して1つのリストにする
- * - 確信を持って一致した組だけを統合する
- * - 統合できなかった店舗は、それぞれ単独の候補として残す
+ * 同じ店舗の2件を1件にまとめる
+ * - 基本は primary（優先する取得元）の情報を使い、primary にない項目だけ secondary で補う
+ * - 各項目は Fact の source に取得元が残るので、どこから来た情報かは区別できる
+ * - どの取得元かは見ていないため、取得元が増えても修正は不要
  */
-export function mergeCandidates(hotpepper: Restaurant[], google: Restaurant[]): Restaurant[] {
-  const usedGoogle = new Set<string>();
-  const merged: Restaurant[] = [];
+export function mergePair(primary: Restaurant, secondary: Restaurant): Restaurant {
+  const pick = <K extends keyof Restaurant>(key: K): Restaurant[K] => primary[key] ?? secondary[key];
+  return {
+    ...primary,
+    id: `${primary.id}~${secondary.id}`,
+    genre: pick("genre"),
+    address: pick("address"),
+    budget: pick("budget"),
+    lunchBudget: pick("lunchBudget"),
+    privateRoom: pick("privateRoom"),
+    nonSmoking: pick("nonSmoking"),
+    lunch: pick("lunch"),
+    access: pick("access"),
+    openingHours: pick("openingHours"),
+    holidays: pick("holidays"),
+    features: pick("features"),
+    catchCopy: pick("catchCopy"),
+    rating: pick("rating"),
+    photos: [...primary.photos, ...secondary.photos],
+    links: { ...defined(secondary.links), ...defined(primary.links) },
+    location: pick("location"),
+    phone: pick("phone"),
+    sources: [...new Set([...primary.sources, ...secondary.sources])],
+  };
+}
 
-  for (const hp of hotpepper) {
-    const matches = google.filter((gp) => !usedGoogle.has(gp.id) && isSameRestaurant(hp, gp));
+/** 2つのリストを照合して1つにする（a を優先） */
+function mergeTwo(a: Restaurant[], b: Restaurant[]): Restaurant[] {
+  const used = new Set<string>();
+  const merged: Restaurant[] = [];
+  for (const x of a) {
+    const matches = b.filter((y) => !used.has(y.id) && isSameRestaurant(x, y));
     if (matches.length === 1) {
-      usedGoogle.add(matches[0].id);
-      merged.push(mergePair(hp, matches[0]));
+      used.add(matches[0].id);
+      merged.push(mergePair(x, matches[0]));
     } else {
       // 一致なし、または複数候補で決められない場合は統合しない
-      merged.push(hp);
+      merged.push(x);
     }
   }
-  for (const gp of google) {
-    if (!usedGoogle.has(gp.id)) merged.push(gp);
-  }
+  for (const y of b) if (!used.has(y.id)) merged.push(y);
   return merged;
+}
+
+/**
+ * 複数の取得元の候補を照合して1つのリストにする（取得元はいくつでもよい）
+ * - lists は優先する順に並べる（先頭の取得元の情報を優先する）
+ * - 確信を持って一致した組だけを統合し、統合できなかった店舗はそれぞれ単独の候補として残す
+ */
+export function mergeCandidates(lists: Restaurant[][]): Restaurant[] {
+  return lists.reduce<Restaurant[]>((acc, list) => mergeTwo(acc, list), []);
 }

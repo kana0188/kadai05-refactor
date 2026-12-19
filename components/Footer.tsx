@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { getModeInfo } from "@/lib/services/restaurantService";
+import { getModeInfo } from "@/lib/container";
 import { Logo } from "./Logo";
 
 /**

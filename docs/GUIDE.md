@@ -136,16 +136,22 @@ kadai04-weather/              ← リポジトリのルート（= Scene. のプ�
 │   ├── FavoriteButton.tsx / FavoritesView.tsx / FavoritesNavLink.tsx / FeedbackForm.tsx
 │   └── LoadingState.tsx / EmptyState.tsx
 ├── lib/
-│   ├── services/             … 外部 API との通信（サーバー専用）
-│   │   ├── restaurantService.ts … ★窓口。モック／ライブの切り替えはここだけ
+│   ├── core/                 … ★ビジネスロジック（外部 API を知らない）
+│   │   ├── ports.ts          … インターフェイス（RestaurantSource・FreeTextInterpreter・PhotoResolver）
+│   │   └── restaurantService.ts … 検索・詳細取得。使う取得元は外から受け取る
+│   ├── adapters/             … インターフェイスの実装（外部 API ごとの差を吸収する）
+│   │   ├── hotpepperSource.ts / googlePlacesSource.ts … API のレスポンス → 共通の Restaurant 型
+│   │   ├── interpreters.ts   … Gemini 版・ルールベース版の自由記述解釈
+│   │   └── mockSource.ts     … デモ用の架空店舗
+│   ├── container.ts          … ★組み立て役。環境変数を見て、どのアダプターを渡すか決める
+│   ├── services/             … 外部 API との通信そのもの（サーバー専用）
 │   │   ├── googlePlaces.ts / hotpepper.ts / gemini.ts
 │   │   ├── mock.ts           … 架空データ検索＋ルールベースの自由記述解釈
 │   │   ├── guard.ts          … 外部APIの回数上限・キャッシュ・429時の一時停止
 │   │   └── http.ts           … タイムアウト付き fetch・エラー型
 │   ├── matching/             … 推薦ロジック（外部 API にも UI にも依存しない）
 │   │   ├── buildQuery.ts     … 入力＋解釈結果 → 構造化された検索条件
-│   │   ├── normalize.ts      … 各 API のレスポンス → 共通の Restaurant 型
-│   │   ├── deduplicate.ts    … Google とホットペッパーの同一店舗の照合
+│   │   ├── deduplicate.ts    … 複数の取得元の同一店舗の照合・統合（取得元はいくつでもよい）
 │   │   ├── scoring.ts        … 重み計算・条件確認・適合度
 │   │   └── recommend.ts      … 除外・並べ替え・最大3軒・理由と注意点
 │   ├── config.ts             … 環境変数の読み込み（サーバー専用）
@@ -167,8 +173,27 @@ kadai04-weather/              ← リポジトリのルート（= Scene. のプ�
 └── README.md                 … 課題提出用の概要
 ```
 
-**責務の分け方**：「画面（components）」「API 通信（lib/services）」「推薦ロジック（lib/matching）」を分けています。
-推薦ロジックは外部 API の形式を知らず、画面はどのモードで動いているかを知りません。
+**責務の分け方**：「画面（components）」「ビジネスロジック（lib/core・lib/matching）」「アダプター（lib/adapters）」「API 通信（lib/services）」を分けています。
+ビジネスロジックは外部 API の形式を知らず、画面はどのモードで動いているかを知りません。
+
+### 外部 API を差し替えられる設計（依存性の注入）
+
+```
+  lib/container.ts（組み立て役）
+     │ 環境変数を見て、使うアダプターを作って渡す
+     ▼
+  createRestaurantService(deps) ── lib/core/restaurantService.ts（ビジネスロジック）
+     │ deps.sources      : RestaurantSource[]       … 店舗データの取得元（何個でもよい）
+     │ deps.interpreter  : FreeTextInterpreter|null … 自由記述の解釈（AI）
+     ▼
+  インターフェイス（lib/core/ports.ts）だけを使って検索・照合・推薦する
+```
+
+- ビジネスロジックは `lib/services` も `lib/adapters` も import しません。外部 API を知らないので、API が変わっても修正は不要です。
+- 例：別のグルメ API を追加するときは、`RestaurantSource` を実装したアダプターを `lib/adapters/` に作り、`lib/container.ts` の `sources` に加えるだけです。
+- 例：Gemini を別の AI に替えるときは、`FreeTextInterpreter` を実装して `interpreter` に渡すだけです。
+- モックモードも「デモ用の取得元（`mockSource.ts`）を渡す」だけで、ビジネスロジックに分岐はありません。
+- テスト（`tests/restaurantService.test.ts`、`npm test`）では、偽物の取得元を渡して、本物の API やキーなしでビジネスロジックを確かめています。
 
 ## 7. アプリ全体の処理フロー
 
@@ -184,12 +209,12 @@ kadai04-weather/              ← リポジトリのルート（= Scene. のプ�
 │ ③ fetch("POST /api/search") ─────┼──────▶ │ ④ app/api/search/route.ts                          │        │              │
 │   （lib/apiClient.ts）           │  JSON  │    ・レート制限 → JSON 読み取り → 入力値の検証       │        │              │
 │                                  │        │    ↓                                               │        │              │
-│                                  │        │ ⑤ restaurantService.searchRestaurants()            │        │              │
+│                                  │        │ ⑤ getRestaurantService().search()                  │        │              │
 │                                  │        │    ├ mock：mock.ts（架空データ・ルールベース解釈）   │        │              │
 │                                  │        │    └ live：gemini.ts ─────────────────────────────┼──────▶ │ Gemini       │
 │                                  │        │            hotpepper.ts ┐ 並列（Promise.allSettled）┼──────▶ │ ホットペッパー │
 │                                  │        │            googlePlaces.ts ┘ ──────────────────────┼──────▶ │ Google Places│
-│                                  │        │    ↓ ⑥ normalize（共通の型へ）→ deduplicate（照合） │ ◀───── │              │
+│                                  │        │    ↓ ⑥ アダプターで共通の型へ → deduplicate（照合） │ ◀───── │              │
 │                                  │        │    ↓ ⑦ recommend（除外・並べ替え・最大3軒・理由）   │        │              │
 │ ⑨ 結果を描画 ◀───────────────────┼─────── │ ⑧ 整形済みの SearchResponse を JSON で返す          │        │              │
 │   RestaurantCard / ComparisonTable│  JSON  │   （APIキーや外部APIの生データはブラウザに渡さない） │        │              │
@@ -198,14 +223,14 @@ kadai04-weather/              ← リポジトリのルート（= Scene. のプ�
 
 **ポイント**
 - ブラウザは外部 API に**直接アクセスしません**。必ず自分のサーバー（`/api/...`）を経由します。だから APIキーがブラウザに漏れません。
-- 「モックかライブか」の切り替えは `lib/services/restaurantService.ts` の中だけで行います。画面のコードはどちらでも同じです。
+- 「モックかライブか」の切り替えは `lib/container.ts` で渡すアダプターを変えるだけです。ビジネスロジックと画面のコードはどちらでも同じです。
 - 検索条件は URL に載せているので、再読み込み・ブラウザの「戻る」・URL の共有でも同じ結果を再現できます。
 
 ### 7-2. 推薦ロジックの流れ（`lib/matching/`）
 
 1. **条件の構造化**（`buildQuery.ts`）：フォームの入力＋自由記述の解釈結果を統合し、シーンの重みに「重視する条件」の分（+10%ずつ）を足して正規化
-2. **候補の取得**：モックはエリアのキーワードで絞り込み／ライブは 2 つの API を並列で検索
-3. **正規化**（`normalize.ts`）：API ごとに違う形式を共通の `Restaurant` 型へ。取得元は `Fact { value, source }` で保持
+2. **候補の取得**：渡されたすべての取得元（`RestaurantSource`）に並列で問い合わせる（モックはデモ用の取得元が1つだけ）
+3. **正規化**（各アダプター）：API ごとに違う形式を共通の `Restaurant` 型へ。取得元は `Fact { value, source }` で保持
 4. **照合**（`deduplicate.ts`）：店名の類似度（bigram）0.6以上かつ距離 80m 以内、または電話番号の一致で同一店舗と判定。候補が複数あるなど確信がない場合は統合しない
 5. **条件の確認**（`scoring.ts`）：予算・時間帯・人数・重視する条件を「満たす／満たさない／未確認」に分類
 6. **除外**：必須条件・基本条件を「満たさない」と**確認できた**店舗だけを除外（未確認は除外せず、注意点に記載）
@@ -251,6 +276,7 @@ npm run dev
 | `npm run build` | 本番用ビルド（型チェックを含む） |
 | `npm run start` | ビルド結果で起動 |
 | `npm run lint` | ESLint によるチェック |
+| `npm test` | ビジネスロジックのテスト（偽物の取得元を渡して確認） |
 | `node scripts/generate-illustrations.mjs` | 架空店舗用イラストの再生成 |
 
 > 初回の `npm run dev` / `npm run build` では、`next/font` が Google Fonts からフォントを取得します（インターネット接続が必要）。
@@ -331,7 +357,9 @@ npm run dev
 
 | ファイル | 役割 | 外部への通信 |
 |---|---|---|
-| `lib/services/restaurantService.ts` | 検索・詳細取得の窓口。`API_MODE` を見てモック／ライブを切り替え、各サービスの成功・失敗をまとめて `ServiceStatus` にする | 下記ファイル経由 |
+| `lib/container.ts` | 組み立て役。`API_MODE` と APIキーを見て、使うアダプターを作り、ビジネスロジックに渡す | なし |
+| `lib/core/restaurantService.ts` | 検索・詳細取得のビジネスロジック。渡された取得元の成功・失敗をまとめて `ServiceStatus` にする | アダプター経由 |
+| `lib/adapters/*.ts` | インターフェイスの実装。検索条件を各 API の問い合わせに変換し、レスポンスを共通の `Restaurant` 型にそろえる | 下記ファイル経由 |
 | `lib/services/googlePlaces.ts` | Text Search（`POST /v1/places:searchText`）、Place Details（`GET /v1/places/{id}`）、Place Photos（`GET /v1/{photo}/media?skipHttpRedirect=true`） | places.googleapis.com |
 | `lib/services/hotpepper.ts` | グルメサーチ API（キーワード・個室・禁煙・ランチで絞り込み、ID 指定で1件取得）。エラーが 200 で返る仕様にも対応 | webservice.recruit.co.jp |
 | `lib/services/gemini.ts` | `generateContent` に JSON Schema を渡して構造化 JSON を受け取り、`validateInterpretation()` で検証 | generativelanguage.googleapis.com |
@@ -351,7 +379,7 @@ await fetch("https://places.googleapis.com/v1/places:searchText", {
   body: JSON.stringify({ textQuery: "銀座 和食 レストラン", languageCode: "ja", pageSize: 10 }),
 });
 // レスポンス：{ places: [{ id, displayName: { text }, rating, ... }] }
-// → normalize.ts の normalizeGooglePlace() で共通の Restaurant 型へ変換
+// → lib/adapters/googlePlacesSource.ts で共通の Restaurant 型へ変換
 ```
 
 ## 13. API 通信におけるセキュリティ対策
@@ -364,10 +392,10 @@ await fetch("https://places.googleapis.com/v1/places:searchText", {
 | Google / Gemini のキーは URL ではなくヘッダーで送る | `googlePlaces.ts`、`gemini.ts` |
 | ログにキーや URL を出さない（サービス名・メッセージ・ステータスのみ） | `http.ts` の `describeError()` |
 | 入力値の検証（シーン・人数・予算は許可リスト、文字数制限、制御文字除去） | `lib/validation.ts` |
-| 店舗 ID・写真名・モデル名の形式チェック（任意の URL へのアクセスを防ぐ） | `restaurantService.ts`、`googlePlaces.ts`、`gemini.ts` |
+| 店舗 ID・写真名・モデル名の形式チェック（任意の URL へのアクセスを防ぐ） | 各アダプターの `isValidId()`、`googlePlaces.ts`、`gemini.ts` |
 | タイムアウト（8秒） | `lib/services/http.ts` |
 | 簡易レート制限（検索 20回/分、詳細・写真 60回/分）。超えたら 429 と `Retry-After`（待ち秒数）を返す | `lib/rateLimit.ts` |
-| 不要なリクエストの削減（自由記述がなければ Gemini を呼ばない、詳細ページでは Gemini を呼ばない、FieldMask） | `restaurantService.ts` |
+| 不要なリクエストの削減（自由記述がなければ AI を呼ばない、詳細ページでは AI を呼ばない、FieldMask） | `lib/core/restaurantService.ts` |
 | 外部 API のレスポンスを Next.js のキャッシュに保存しない（`cache: "no-store"`） | `lib/services/http.ts` |
 | 外部 API ごとの呼び出し回数の上限（ホットペッパー 30回/分、Google 30回/分、Gemini 8回/分） | `lib/services/guard.ts` |
 | 外部 API から 429 が返ったら、指定された時間（なければ60秒）そのサービスを呼ばない | `lib/services/guard.ts` |

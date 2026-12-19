@@ -12,7 +12,8 @@ export type ApiMode = "mock" | "live";
 
 /** 外部サービスの状態（画面上部で「どのサービスが使えたか」を表示する） */
 export interface ServiceStatus {
-  service: "google" | "hotpepper" | "gemini";
+  /** サービスの識別子（例："hotpepper"）。外部APIが増えても型を変えずに済むよう文字列にしている */
+  service: string;
   label: string;
   state: "mock" | "ok" | "missing-key" | "error" | "skipped";
   message?: string;
@@ -61,7 +62,7 @@ export interface QuerySummary {
   keywords: string[];
   criteriaSummary: string;
   interpretedNotes: string[];
-  interpretedBy: "gemini" | "rules";
+  interpretedBy: { id: string; label: string };
   weights: { axis: Axis; label: string; weight: number }[];
 }
 
