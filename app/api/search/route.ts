@@ -11,7 +11,7 @@
  *     "budgetMax": 20000, "preferences": [{ "id": "private-room", "level": "must" }] }
  */
 import { NextResponse } from "next/server";
-import { clientKey, isRateLimited } from "@/lib/rateLimit";
+import { clientKey, isRateLimited, tooManyRequests } from "@/lib/rateLimit";
 import { searchRestaurants } from "@/lib/services/restaurantService";
 import { validateSearchInput } from "@/lib/validation";
 import type { ApiErrorResponse, SearchResponse } from "@/types/api";
@@ -20,11 +20,9 @@ const SEARCH_LIMIT_PER_MINUTE = 20;
 
 export async function POST(request: Request): Promise<NextResponse<SearchResponse | ApiErrorResponse>> {
   // 1. 過剰なリクエストを防ぐ
-  if (isRateLimited(`search:${clientKey(request)}`, SEARCH_LIMIT_PER_MINUTE)) {
-    return NextResponse.json(
-      { error: "短時間に多くの検索が行われました。少し時間をおいてお試しください。" },
-      { status: 429 },
-    );
+  const wait = isRateLimited(`search:${clientKey(request)}`, SEARCH_LIMIT_PER_MINUTE);
+  if (wait) {
+    return tooManyRequests(`短時間に多くの検索が行われました。${wait}秒ほど待ってからお試しください。`, wait) as NextResponse<ApiErrorResponse>;
   }
 
   // 2. JSONとして読み取る

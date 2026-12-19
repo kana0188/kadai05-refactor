@@ -170,18 +170,21 @@ export function FavoritesView() {
   // LocalStorage には店舗IDしか保存していないため、店舗名や写真はサーバーから取得し直す
   useEffect(() => {
     if (!idsKey) return;
-    const controller = new AbortController();
+    let active = true;
+    // 同時に取りに行く数は apiClient 側で制限している。取得済みの店舗は保存済みの結果が使われる
     for (const id of idsKey.split(",")) {
-      requestRestaurant(id, null, controller.signal).then(
-        (data) => setLoaded((prev) => ({ ...prev, [id]: { id, restaurant: data.restaurant } })),
+      requestRestaurant(id, null).then(
+        (data) => active && setLoaded((prev) => ({ ...prev, [id]: { id, restaurant: data.restaurant } })),
         (error: unknown) => {
-          if (controller.signal.aborted) return;
+          if (!active) return;
           const message = error instanceof ApiRequestError ? error.message : "店舗情報を取得できませんでした。";
           setLoaded((prev) => ({ ...prev, [id]: { id, restaurant: null, error: message } }));
         },
       );
     }
-    return () => controller.abort();
+    return () => {
+      active = false;
+    };
   }, [idsKey]);
 
   if (!isClient) {

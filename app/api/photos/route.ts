@@ -10,9 +10,9 @@
  */
 import { connection, NextResponse, type NextRequest } from "next/server";
 import { getServerConfig } from "@/lib/config";
-import { clientKey, isRateLimited } from "@/lib/rateLimit";
+import { clientKey, isRateLimited, tooManyRequests } from "@/lib/rateLimit";
 import { getPhotoUri, isValidPhotoName } from "@/lib/services/googlePlaces";
-import { describeError } from "@/lib/services/http";
+import { describeError, ExternalApiError } from "@/lib/services/http";
 
 const PHOTO_LIMIT_PER_MINUTE = 60;
 
@@ -23,9 +23,8 @@ export async function GET(request: NextRequest) {
   if (config.mode !== "live" || !config.googlePlacesApiKey) {
     return NextResponse.json({ error: "写真を取得できません。" }, { status: 404 });
   }
-  if (isRateLimited(`photo:${clientKey(request)}`, PHOTO_LIMIT_PER_MINUTE)) {
-    return NextResponse.json({ error: "リクエストが多すぎます。" }, { status: 429 });
-  }
+  const wait = isRateLimited(`photo:${clientKey(request)}`, PHOTO_LIMIT_PER_MINUTE);
+  if (wait) return tooManyRequests("リクエストが多すぎます。", wait);
 
   const name = request.nextUrl.searchParams.get("name") ?? "";
   // 決まった形式の写真名だけを受け付ける（任意のURLへのアクセスに悪用されないように）
@@ -39,6 +38,9 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(uri, 302);
   } catch (error) {
     console.error(`[scene] photo failed: ${describeError(error)}`);
+    if (error instanceof ExternalApiError && error.status === 429) {
+      return tooManyRequests("写真を一時的に取得できません。", error.retryAfterSec ?? 60);
+    }
     return NextResponse.json({ error: "写真を取得できません。" }, { status: 502 });
   }
 }

@@ -9,7 +9,11 @@
  * - format=json を指定するとJSONで返ります。
  * - 利用時は「Powered by ホットペッパーグルメ Webサービス」のクレジット表示が必要です（Footer で表示）。
  */
+import { guardedCall, parseRetryAfter } from "./guard";
 import { ExternalApiError, fetchWithTimeout } from "./http";
+
+/** 同じ検索結果を使い回す時間（短めにしておく） */
+const CACHE_TTL_MS = 10 * 60_000;
 
 const ENDPOINT = "https://webservice.recruit.co.jp/hotpepper/gourmet/v1/";
 
@@ -61,6 +65,9 @@ export interface HotpepperSearchParams {
 
 async function request(params: URLSearchParams): Promise<HotpepperShop[]> {
   const res = await fetchWithTimeout(`${ENDPOINT}?${params.toString()}`, { service: "hotpepper" });
+  if (res.status === 429) {
+    throw new ExternalApiError("hotpepper", "リクエスト数の上限に達しました。", 429, parseRetryAfter(res));
+  }
   if (!res.ok) throw new ExternalApiError("hotpepper", "リクエストに失敗しました。", res.status);
 
   const data = (await res.json()) as GourmetResponse;
@@ -85,13 +92,14 @@ export async function searchHotpepperShops(apiKey: string, query: HotpepperSearc
   if (query.privateRoom) params.set("private_room", "1");
   if (query.nonSmoking) params.set("non_smoking", "1");
   if (query.lunch) params.set("lunch", "1");
-  return request(params);
+  // キャッシュのキーは検索条件だけで作る（APIキーを含めない）
+  return guardedCall("hotpepper", `search:${JSON.stringify(query)}`, CACHE_TTL_MS, () => request(params));
 }
 
 /** 店舗IDで1件取得する */
 export async function getHotpepperShopById(apiKey: string, id: string): Promise<HotpepperShop | null> {
   const params = new URLSearchParams({ key: apiKey, format: "json", id });
-  const shops = await request(params);
+  const shops = await guardedCall("hotpepper", `id:${id}`, CACHE_TTL_MS, () => request(params));
   return shops[0] ?? null;
 }
 

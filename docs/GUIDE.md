@@ -140,6 +140,7 @@ kadai04-weather/              ← リポジトリのルート（= Scene. のプ�
 │   │   ├── restaurantService.ts … ★窓口。モック／ライブの切り替えはここだけ
 │   │   ├── googlePlaces.ts / hotpepper.ts / gemini.ts
 │   │   ├── mock.ts           … 架空データ検索＋ルールベースの自由記述解釈
+│   │   ├── guard.ts          … 外部APIの回数上限・キャッシュ・429時の一時停止
 │   │   └── http.ts           … タイムアウト付き fetch・エラー型
 │   ├── matching/             … 推薦ロジック（外部 API にも UI にも依存しない）
 │   │   ├── buildQuery.ts     … 入力＋解釈結果 → 構造化された検索条件
@@ -149,7 +150,7 @@ kadai04-weather/              ← リポジトリのルート（= Scene. のプ�
 │   │   └── recommend.ts      … 除外・並べ替え・最大3軒・理由と注意点
 │   ├── config.ts             … 環境変数の読み込み（サーバー専用）
 │   ├── validation.ts         … 入力値の検証・URL クエリとの変換
-│   ├── apiClient.ts          … ブラウザから /api を呼ぶ関数
+│   ├── apiClient.ts          … ブラウザから /api を呼ぶ関数（結果の一時保存・重複リクエストの統合）
 │   ├── storage.ts            … LocalStorage の読み書き
 │   ├── hooks/useStorage.ts   … LocalStorage を React で使うフック
 │   ├── rateLimit.ts          … 簡易レート制限
@@ -365,9 +366,14 @@ await fetch("https://places.googleapis.com/v1/places:searchText", {
 | 入力値の検証（シーン・人数・予算は許可リスト、文字数制限、制御文字除去） | `lib/validation.ts` |
 | 店舗 ID・写真名・モデル名の形式チェック（任意の URL へのアクセスを防ぐ） | `restaurantService.ts`、`googlePlaces.ts`、`gemini.ts` |
 | タイムアウト（8秒） | `lib/services/http.ts` |
-| 簡易レート制限（検索 20回/分、詳細・写真 60回/分） | `lib/rateLimit.ts` |
+| 簡易レート制限（検索 20回/分、詳細・写真 60回/分）。超えたら 429 と `Retry-After`（待ち秒数）を返す | `lib/rateLimit.ts` |
 | 不要なリクエストの削減（自由記述がなければ Gemini を呼ばない、詳細ページでは Gemini を呼ばない、FieldMask） | `restaurantService.ts` |
 | 外部 API のレスポンスを Next.js のキャッシュに保存しない（`cache: "no-store"`） | `lib/services/http.ts` |
+| 外部 API ごとの呼び出し回数の上限（ホットペッパー 30回/分、Google 30回/分、Gemini 8回/分） | `lib/services/guard.ts` |
+| 外部 API から 429 が返ったら、指定された時間（なければ60秒）そのサービスを呼ばない | `lib/services/guard.ts` |
+| 短時間のキャッシュ（ホットペッパー10分、Gemini の解釈30分）。Google の結果は規約に配慮してキャッシュせず、同時に来た同じ問い合わせの統合のみ | `lib/services/guard.ts` |
+| ブラウザ側：結果の一時保存（5分）、同じリクエストの統合、店舗詳細の同時取得は2件まで、429 の待ち時間中は送信しない | `lib/apiClient.ts` |
+| ブラウザ側：検索ボタン・再試行ボタンの連打防止、429 のときは残り秒数を表示してボタンを押せなくする | `SearchForm.tsx`、`RetryButton.tsx` |
 | 一部の API が失敗しても、利用できる情報で検索を継続 | `Promise.allSettled` |
 
 **確認済み**：ダミーのキーを設定してビルドし、ビルド成果物（`.next/`）にキーの値が含まれないことを確認しています。

@@ -16,7 +16,11 @@
 import { ALLOWED_BUDGETS, PREFERENCES, PREFERENCE_IDS } from "@/data/options";
 import { getScene } from "@/data/scenes";
 import type { BudgetMax, FreeTextInterpretation, PreferenceId, SearchInput } from "@/types/search";
+import { guardedCall, parseRetryAfter } from "./guard";
 import { ExternalApiError, fetchWithTimeout } from "./http";
+
+/** 同じ文章の解釈結果を使い回す時間（Gemini が生成した解釈なので、店舗データは含まれない） */
+const CACHE_TTL_MS = 30 * 60_000;
 
 const BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models";
 
@@ -146,7 +150,12 @@ export async function interpretWithGemini(
   if (!/^[a-zA-Z0-9.\-]+$/.test(model)) {
     throw new ExternalApiError("gemini", "GEMINI_MODEL の形式が正しくありません。");
   }
+  // 同じ文章・同じ条件なら、前回の解釈を使い回す（キャッシュのキーには APIキーを含めない）
+  const prompt = buildPrompt(input);
+  return guardedCall("gemini", `${model}:${prompt}`, CACHE_TTL_MS, () => requestGemini(apiKey, model, prompt));
+}
 
+async function requestGemini(apiKey: string, model: string, prompt: string): Promise<FreeTextInterpretation> {
   const res = await fetchWithTimeout(`${BASE_URL}/${model}:generateContent`, {
     service: "gemini",
     method: "POST",
@@ -155,7 +164,7 @@ export async function interpretWithGemini(
       "x-goog-api-key": apiKey, // キーはヘッダーで送る
     },
     body: JSON.stringify({
-      contents: [{ role: "user", parts: [{ text: buildPrompt(input) }] }],
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
       generationConfig: {
         responseMimeType: "application/json",
         responseJsonSchema: RESPONSE_SCHEMA,
@@ -173,7 +182,7 @@ export async function interpretWithGemini(
           : res.status === 429
             ? "リクエスト数の上限に達しました。"
             : "リクエストに失敗しました。";
-    throw new ExternalApiError("gemini", reason, res.status);
+    throw new ExternalApiError("gemini", reason, res.status, res.status === 429 ? parseRetryAfter(res) : undefined);
   }
 
   const data = (await res.json()) as GenerateContentResponse;

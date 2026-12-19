@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Info, NotebookPen, RotateCcw, Star, Store, TriangleAlert } from "lucide-react";
+import { ArrowLeft, Info, NotebookPen, Star, Store, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -12,6 +12,7 @@ import type { RestaurantDetailResponse } from "@/types/api";
 import type { Fact, Restaurant } from "@/types/restaurant";
 import { ConditionList } from "./ConditionList";
 import { EmptyState, primaryButtonClass, secondaryButtonClass } from "./EmptyState";
+import { RetryButton } from "./RetryButton";
 import { ExternalLinks } from "./ExternalLinks";
 import { FavoriteButton } from "./FavoriteButton";
 import { FeedbackForm } from "./FeedbackForm";
@@ -20,7 +21,7 @@ import { Photo } from "./Photo";
 
 type FetchState =
   | { key: string; status: "done"; data: RestaurantDetailResponse }
-  | { key: string; status: "error"; message: string; code: number };
+  | { key: string; status: "error"; message: string; code: number; retryAt?: number };
 
 function Section({ title, english, children }: { title: string; english: string; children: ReactNode }) {
   return (
@@ -96,21 +97,26 @@ export function RestaurantDetailView() {
   const requestKey = `${id}?${paramsKey}#${attempt}`;
 
   useEffect(() => {
-    const controller = new AbortController();
-    requestRestaurant(id, input, controller.signal).then(
-      (data) => setState({ key: requestKey, status: "done", data }),
+    // 画面を離れたら結果を反映しない（リクエストは中断せず、戻ってきたときに使い回す）
+    let active = true;
+    requestRestaurant(id, input, { force: attempt > 0 }).then(
+      (data) => active && setState({ key: requestKey, status: "done", data }),
       (error: unknown) => {
-        if (controller.signal.aborted) return;
+        if (!active) return;
+        const retryAfterSec = error instanceof ApiRequestError ? error.retryAfterSec : undefined;
         setState({
           key: requestKey,
           status: "error",
           message: error instanceof ApiRequestError ? error.message : "通信に失敗しました。",
           code: error instanceof ApiRequestError ? error.status : 0,
+          retryAt: retryAfterSec ? Date.now() + retryAfterSec * 1000 : undefined,
         });
       },
     );
-    return () => controller.abort();
-  }, [id, input, requestKey]);
+    return () => {
+      active = false;
+    };
+  }, [id, input, requestKey, attempt]);
 
   const backHref = input ? `/results?${paramsKey}` : "/";
   const backLabel = input ? "検索結果に戻る" : "トップページへ";
@@ -149,10 +155,12 @@ export function RestaurantDetailView() {
           actions={
             <>
               {current.code !== 404 && current.code !== 400 && (
-                <button type="button" onClick={() => setAttempt((n) => n + 1)} className={primaryButtonClass}>
-                  <RotateCcw className="size-4" strokeWidth={1.6} aria-hidden />
-                  再読み込み
-                </button>
+                <RetryButton
+                  onRetry={() => setAttempt((n) => n + 1)}
+                  retryAt={current.retryAt}
+                  label="再読み込み"
+                  className={primaryButtonClass}
+                />
               )}
               <Link href={backHref} className={secondaryButtonClass}>
                 {backLabel}

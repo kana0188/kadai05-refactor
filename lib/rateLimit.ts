@@ -11,12 +11,16 @@
 const WINDOW_MS = 60_000;
 const buckets = new Map<string, number[]>();
 
-export function isRateLimited(key: string, limitPerMinute: number): boolean {
+/**
+ * 制限を超えていれば「あと何秒待てばよいか」を、超えていなければ false を返す
+ * （if (isRateLimited(...)) のように、そのまま条件として使えます）
+ */
+export function isRateLimited(key: string, limitPerMinute: number): number | false {
   const now = Date.now();
   const recent = (buckets.get(key) ?? []).filter((t) => now - t < WINDOW_MS);
   if (recent.length >= limitPerMinute) {
     buckets.set(key, recent);
-    return true;
+    return Math.max(1, Math.ceil((WINDOW_MS - (now - recent[0])) / 1000));
   }
   recent.push(now);
   buckets.set(key, recent);
@@ -28,6 +32,14 @@ export function isRateLimited(key: string, limitPerMinute: number): boolean {
     }
   }
   return false;
+}
+
+/** 429 を返すときのレスポンス（何秒後に再試行できるかを Retry-After ヘッダーで伝える） */
+export function tooManyRequests(message: string, retryAfterSec: number): Response {
+  return Response.json(
+    { error: message, retryAfterSec },
+    { status: 429, headers: { "Retry-After": String(retryAfterSec) } },
+  );
 }
 
 /** リクエストから利用者を識別するキー（IPアドレス）を取り出す */

@@ -16,6 +16,8 @@ export interface ServiceStatus {
   label: string;
   state: "mock" | "ok" | "missing-key" | "error" | "skipped";
   message?: string;
+  /** 回数の上限で一時停止しているとき、再開までのおおよその秒数 */
+  retryAfterSec?: number;
 }
 
 /** 条件の確認結果 */
@@ -78,6 +80,8 @@ export interface SearchResponse {
   services: ServiceStatus[];
   /** モックモードで検索できるエリア（unsupported-area のときの案内用） */
   supportedAreas?: string[];
+  /** 回数の上限で検索できなかったとき、再試行できるまでのおおよその秒数 */
+  retryAfterSec?: number;
 }
 
 export interface RestaurantDetailResponse {
@@ -91,4 +95,6 @@ export interface RestaurantDetailResponse {
 export interface ApiErrorResponse {
   error: string;
   details?: string[];
+  /** 429 のとき、再試行できるまでの秒数 */
+  retryAfterSec?: number;
 }

@@ -2,12 +2,15 @@
 
 import { ArrowRight, Minus, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { BUDGET_OPTIONS, TIME_SLOTS } from "@/data/options";
 import { LIMITS, toSearchParams, validateSearchInput } from "@/lib/validation";
 import type { BudgetMax, PreferenceSelection, SceneId, SearchInput, TimeSlot } from "@/types/search";
 import { PreferenceSelector } from "./PreferenceSelector";
 import { SceneSelector } from "./SceneSelector";
+
+/** 検索ボタンを続けて押したときに、次の送信を受け付けるまでの間隔 */
+const SUBMIT_INTERVAL_MS = 2000;
 
 const AREA_EXAMPLES = ["札幌", "銀座", "表参道", "梅田"];
 
@@ -50,9 +53,12 @@ export function SearchForm({ initial }: { initial?: SearchInput }) {
   const [errors, setErrors] = useState<string[]>([]);
   // 画面遷移が終わるまで true になる（ボタンの二重押しを防ぐ）
   const [submitting, startTransition] = useTransition();
+  // 連打を防ぐ：前回の送信から少し経つまでは、次の送信を受け付けない
+  const lastSubmitAt = useRef(0);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
+    if (submitting || Date.now() - lastSubmitAt.current < SUBMIT_INTERVAL_MS) return;
     // サーバーと同じ検証関数で、送信前にもチェックする
     const result = validateSearchInput({ scene, area, date, timeSlot, people, budgetMax, preferences, freeText });
     if (!result.ok) {
@@ -61,6 +67,7 @@ export function SearchForm({ initial }: { initial?: SearchInput }) {
       return;
     }
     setErrors([]);
+    lastSubmitAt.current = Date.now();
     // 検索条件はURLに載せて結果ページへ（再読み込みしても同じ結果を表示できる）
     startTransition(() => router.push(`/results?${toSearchParams(result.value).toString()}`));
   };

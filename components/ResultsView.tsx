@@ -1,6 +1,6 @@
 "use client";
 
-import { LayoutGrid, ListOrdered, MapPinOff, Pencil, RotateCcw, SearchX, Table2, WifiOff } from "lucide-react";
+import { LayoutGrid, ListOrdered, MapPinOff, Pencil, SearchX, Table2, WifiOff } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -14,11 +14,15 @@ import { ComparisonTable } from "./ComparisonTable";
 import { EmptyState, primaryButtonClass, secondaryButtonClass } from "./EmptyState";
 import { LoadingState } from "./LoadingState";
 import { RestaurantCard } from "./RestaurantCard";
+import { RetryButton } from "./RetryButton";
 import { ServiceNotice } from "./ServiceNotice";
 
 type FetchState =
   | { key: string; status: "done"; data: SearchResponse }
-  | { key: string; status: "error"; message: string };
+  | { key: string; status: "error"; message: string; retryAt?: number };
+
+/** 秒数から「再試行できる時刻」を作る */
+const retryAtFrom = (sec?: number) => (sec ? Date.now() + sec * 1000 : undefined);
 
 /** 入力された検索条件を、短いラベルの列として表示する */
 function ConditionSummary({ input, editHref }: { input: SearchInput; editHref: string }) {
@@ -154,18 +158,23 @@ export function ResultsView() {
 
   useEffect(() => {
     if (!parsed.ok) return;
-    // 条件が変わったり画面を離れたりしたら、古いリクエストは中断する
-    const controller = new AbortController();
-    requestSearch(parsed.value, controller.signal).then(
-      (data) => setState({ key: requestKey, status: "done", data }),
+    // 画面を離れたら結果を反映しない。
+    // リクエスト自体は中断しない（同じ条件で戻ってきたとき、その結果を使い回せるようにするため）
+    let active = true;
+    // 「再検索する」を押したとき（attempt > 0）だけ、保存済みの結果を使わずに取り直す
+    requestSearch(parsed.value, { force: attempt > 0 }).then(
+      (data) => active && setState({ key: requestKey, status: "done", data }),
       (error: unknown) => {
-        if (controller.signal.aborted) return;
+        if (!active) return;
         const message = error instanceof ApiRequestError ? error.message : "通信に失敗しました。接続をご確認ください。";
-        setState({ key: requestKey, status: "error", message });
+        const retryAt = retryAtFrom(error instanceof ApiRequestError ? error.retryAfterSec : undefined);
+        setState({ key: requestKey, status: "error", message, retryAt });
       },
     );
-    return () => controller.abort();
-  }, [parsed, requestKey]);
+    return () => {
+      active = false;
+    };
+  }, [parsed, requestKey, attempt]);
 
   // URLの条件が不正な場合
   if (!parsed.ok) {
@@ -215,10 +224,7 @@ export function ResultsView() {
           title="現在、一部の店舗情報を取得できません。"
           actions={
             <>
-              <button type="button" onClick={retry} className={primaryButtonClass}>
-                <RotateCcw className="size-4" strokeWidth={1.6} aria-hidden />
-                もう一度探す
-              </button>
+              <RetryButton onRetry={retry} retryAt={current.retryAt} label="もう一度探す" className={primaryButtonClass} />
               <Link href={editHref} className={secondaryButtonClass}>
                 条件を変更する
               </Link>
@@ -255,10 +261,7 @@ function ResultBody({
         <Pencil className="size-4" strokeWidth={1.6} aria-hidden />
         条件を見直す
       </Link>
-      <button type="button" onClick={retry} className={secondaryButtonClass}>
-        <RotateCcw className="size-4" strokeWidth={1.6} aria-hidden />
-        再検索する
-      </button>
+      <RetryButton onRetry={retry} retryAt={retryAtFrom(data.retryAfterSec)} label="再検索する" className={secondaryButtonClass} />
     </>
   );
 

@@ -22,7 +22,7 @@ import type { FreeTextInterpretation, SearchInput, StructuredQuery } from "@/typ
 import { interpretWithGemini } from "./gemini";
 import { getPlaceDetails, searchPlacesByText } from "./googlePlaces";
 import { getHotpepperShopById, isValidHotpepperId, searchHotpepperShops } from "./hotpepper";
-import { describeError } from "./http";
+import { describeError, ExternalApiError } from "./http";
 import {
   findMockRestaurantsByArea,
   getMockRestaurantById,
@@ -48,7 +48,25 @@ function missingKey(service: ServiceStatus["service"]): ServiceStatus {
 function errorStatus(service: ServiceStatus["service"], error: unknown): ServiceStatus {
   // サーバーのログには原因を残す（APIキーやURLは含めない）
   console.error(`[scene] external api error: ${describeError(error)}`);
+  if (isRateLimit(error)) {
+    return {
+      service,
+      label: LABELS[service],
+      state: "error",
+      message: "利用回数の上限に達したため、一時的に使用を控えています",
+      retryAfterSec: retryAfterOf(error),
+    };
+  }
   return { service, label: LABELS[service], state: "error", message: "現在、情報を取得できません" };
+}
+
+/** 外部APIの回数上限（429）によるエラーかどうか */
+function isRateLimit(error: unknown): error is ExternalApiError {
+  return error instanceof ExternalApiError && error.status === 429;
+}
+
+function retryAfterOf(error: ExternalApiError): number {
+  return error.retryAfterSec ?? 60;
 }
 
 // ─────────────────────────────────────────────
@@ -158,13 +176,19 @@ async function searchLive(input: SearchInput, config: ServerConfig): Promise<Sea
 
   if (!anyStoreApiWorked) {
     const noKeys = !config.hotpepperApiKey && !config.googlePlacesApiKey;
+    // 回数の上限で止まっている場合は、何秒後に再開できるかを伝える
+    const waits = services.filter((s) => s.retryAfterSec).map((s) => s.retryAfterSec as number);
+    const retryAfterSec = waits.length > 0 ? Math.min(...waits) : undefined;
     return {
       ...base,
       status: "unavailable",
       results: [],
+      retryAfterSec,
       message: noKeys
         ? "店舗情報APIのキーが設定されていないため、実在店舗を検索できません。"
-        : "現在、店舗情報を取得できません。時間をおいて再度お試しください。",
+        : retryAfterSec
+          ? `アクセスが集中しているため、店舗情報の取得を一時的に控えています。${retryAfterSec}秒ほど待ってからお試しください。`
+          : "現在、店舗情報を取得できません。時間をおいて再度お試しください。",
     };
   }
 

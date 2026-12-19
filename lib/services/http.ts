@@ -12,6 +12,8 @@ export class ExternalApiError extends Error {
     public readonly service: "google" | "hotpepper" | "gemini",
     message: string,
     public readonly status?: number,
+    /** 429 のとき、外部APIが指定した待ち時間（秒） */
+    public readonly retryAfterSec?: number,
   ) {
     super(message);
     this.name = "ExternalApiError";

@@ -7,7 +7,7 @@
  * 例：/api/restaurants/mock-001?scene=business&area=札幌&time=dinner&people=2
  */
 import { NextResponse, type NextRequest } from "next/server";
-import { clientKey, isRateLimited } from "@/lib/rateLimit";
+import { clientKey, isRateLimited, tooManyRequests } from "@/lib/rateLimit";
 import { getRestaurantDetail } from "@/lib/services/restaurantService";
 import { fromSearchParams } from "@/lib/validation";
 import type { ApiErrorResponse, RestaurantDetailResponse } from "@/types/api";
@@ -18,8 +18,9 @@ export async function GET(
   request: NextRequest,
   ctx: RouteContext<"/api/restaurants/[id]">,
 ): Promise<NextResponse<RestaurantDetailResponse | ApiErrorResponse>> {
-  if (isRateLimited(`detail:${clientKey(request)}`, DETAIL_LIMIT_PER_MINUTE)) {
-    return NextResponse.json({ error: "短時間に多くのリクエストが行われました。" }, { status: 429 });
+  const wait = isRateLimited(`detail:${clientKey(request)}`, DETAIL_LIMIT_PER_MINUTE);
+  if (wait) {
+    return tooManyRequests(`短時間に多くのリクエストが行われました。${wait}秒ほど待ってからお試しください。`, wait) as NextResponse<ApiErrorResponse>;
   }
 
   const { id } = await ctx.params;

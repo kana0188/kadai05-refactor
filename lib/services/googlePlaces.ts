@@ -9,6 +9,8 @@
  *   指定した項目によって料金（SKU）が変わるため、使わない項目は取得しません。
  * - 写真は、APIキーをブラウザに渡さないよう /api/photos 経由で表示します。
  */
+// Google の結果は利用規約上キャッシュしない（ttl = 0）。同時に来た同じ問い合わせの統合と、回数の上限だけを行う
+import { guardedCall, parseRetryAfter } from "./guard";
 import { ExternalApiError, fetchWithTimeout } from "./http";
 
 const BASE_URL = "https://places.googleapis.com/v1";
@@ -74,7 +76,7 @@ async function handleError(res: Response): Promise<never> {
       : res.status === 429
         ? "リクエスト数の上限に達しました。"
         : "リクエストに失敗しました。";
-  throw new ExternalApiError("google", reason, res.status);
+  throw new ExternalApiError("google", reason, res.status, res.status === 429 ? parseRetryAfter(res) : undefined);
 }
 
 /**
@@ -82,6 +84,10 @@ async function handleError(res: Response): Promise<never> {
  * https://developers.google.com/maps/documentation/places/web-service/text-search
  */
 export async function searchPlacesByText(apiKey: string, textQuery: string): Promise<GooglePlace[]> {
+  return guardedCall("google", `search:${textQuery}`, 0, () => fetchTextSearch(apiKey, textQuery));
+}
+
+async function fetchTextSearch(apiKey: string, textQuery: string): Promise<GooglePlace[]> {
   const res = await fetchWithTimeout(`${BASE_URL}/places:searchText`, {
     service: "google",
     method: "POST",
@@ -107,6 +113,10 @@ export async function searchPlacesByText(apiKey: string, textQuery: string): Pro
  * https://developers.google.com/maps/documentation/places/web-service/place-details
  */
 export async function getPlaceDetails(apiKey: string, placeId: string): Promise<GooglePlace | null> {
+  return guardedCall("google", `details:${placeId}`, 0, () => fetchPlaceDetails(apiKey, placeId));
+}
+
+async function fetchPlaceDetails(apiKey: string, placeId: string): Promise<GooglePlace | null> {
   const res = await fetchWithTimeout(`${BASE_URL}/places/${encodeURIComponent(placeId)}?languageCode=ja`, {
     service: "google",
     headers: {
@@ -126,6 +136,10 @@ export async function getPlaceDetails(apiKey: string, placeId: string): Promise<
  * https://developers.google.com/maps/documentation/places/web-service/place-photos
  */
 export async function getPhotoUri(apiKey: string, photoName: string, maxWidthPx = 1200): Promise<string | null> {
+  return guardedCall("google", `photo:${photoName}:${maxWidthPx}`, 0, () => fetchPhotoUri(apiKey, photoName, maxWidthPx));
+}
+
+async function fetchPhotoUri(apiKey: string, photoName: string, maxWidthPx: number): Promise<string | null> {
   const url = `${BASE_URL}/${photoName}/media?maxWidthPx=${maxWidthPx}&skipHttpRedirect=true`;
   const res = await fetchWithTimeout(url, {
     service: "google",
