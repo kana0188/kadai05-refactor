@@ -55,7 +55,7 @@ npm run dev
 ブラウザで http://localhost:3000 を開きます。デモモードでは「札幌」「東京」「大阪」（「銀座」「すすきの」「梅田」などの地区名も可）で検索できます。
 
 ## ③アプリのデプロイURL
-（このリポジトリを Vercel にインポートしてデプロイしたら、URLを記入）
+https://kadai05-refactor-delta.vercel.app/
 
 参考：リファクタ前の版は https://kadai04-weather.vercel.app/ で公開しています。
 
